@@ -9,44 +9,42 @@ A modular Nix flake providing development environments for multiple programming 
 - **Automatic Dependency Management**: Detects dependency files and installs/syncs them (poetry/pip, cargo, pub, maven)
 - **Sane `TERM` fallback**: Restores `xterm-256color` when the parent environment reports `TERM=dumb`, so Starship and other prompt tools keep working
 - **Language-Aware Tools**: Includes language servers, formatters, and linters
-- **Project Scaffolding**: `nix flake init -t devshell#<lang>` creates a ready-to-use project
+- **Minimal Project Generator**: `nix run .#new -- <lang> <dir>` writes `flake.nix` + `.envrc` + `.gitignore`; no template directory, no project conventions
 - **Cross-Platform**: Supports x86_64-linux and aarch64-linux
 
 ## 🚀 Quick Start
 
+Generate the minimal skeleton:
+
 ```bash
-# Scaffold + direnv allow in one step, then prints the next steps
 nix run github:zz0-0/devshell#new -- python myproj
 ```
 
-Or by hand:
+`<lang>` is any key under `lib.<system>`: `python`, `rust`, `bevy`, `flutter`, `latex`, `nix`, `markdown`, `postgresql`, `java`, `video`, `web`.
 
-```bash
-# 1. Scaffold a project (creates flake.nix + .envrc + .gitignore)
-nix flake init -t github:zz0-0/devshell#python
+It writes only `flake.nix`, `.envrc`, and `.gitignore`; `check.sh`、`AGENTS.md`、hooks 由项目自己加。
 
-# 2. Enable direnv
-direnv allow
-```
+源码骨架不在这里：Rust 用 `cargo init`，Flutter 用 `flutter create`，或让 AI 写；`new` 只负责环境声明。
 
-That's it. Entering the directory now gives you a Python environment with
-pyright/ruff, auto-venv, and automatic dependency installation — isolated to
-that folder.
-
-### Without Templates
+Or write the flake yourself:
 
 ```nix
 # flake.nix
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    devshell.url = "github:zz0-0/devshell";
+    devshell = {
+      url = "github:zz0-0/devshell";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, devshell }: {
-    # Supported systems: x86_64-linux, aarch64-linux
-    devShells.x86_64-linux.default = devshell.lib.x86_64-linux.python { };
-  };
+  outputs =
+    { devshell, ... }:
+    {
+      # 这里只写 x86_64；lib.aarch64-linux.<lang> 同样可用
+      devShells.x86_64-linux.default = devshell.lib.x86_64-linux.python { };
+    };
 }
 ```
 
@@ -54,6 +52,8 @@ that folder.
 echo "use flake" > .envrc && direnv allow
 ```
 
+Entering the directory now gives you a Python environment with pyright/ruff,
+auto-venv, and automatic dependency installation — isolated to that folder.
 Or without direnv: `nix develop` to enter the shell interactively.
 
 The flake also exposes `devShells.default` with the Nix tooling (`nixd`,
@@ -79,9 +79,11 @@ Run `direnv allow` here once if you want it loaded automatically.
 ## 公共接口
 
 - `lib.<system>.<lang>` —— 稳定。参数见各语言文件头部。
+- `apps.<system>.new` —— 最小生成器：`nix run .#new -- <lang> <dir>`，只写 `flake.nix` + `.envrc` + `.gitignore`。
 - `packages.<system>.web-check` —— 单个检查，可以挂到任何语言上（`extraPackages`），不必拖整套 web 工具链。
-- `templates/<lang>` —— 稳定。模板生成的文件也算接口。
 - `languages/`、`scripts/` —— 内部实现，可能变。
+
+没有模板目录：`new` 只写环境声明（`flake.nix` + `.envrc` + `.gitignore`），不生成 `check.sh` / `AGENTS.md` / hooks。
 
 各语言具体装了什么、依赖怎么同步，见 [docs/languages.md](docs/languages.md)。
 
@@ -111,21 +113,23 @@ devShells.x86_64-linux.default = devshell.lib.x86_64-linux.java {
 
 ```
 .devshell/
-├── flake.nix                # Main flake configuration (lib, formatter, checks, templates)
+├── flake.nix                # lib, formatter, checks
 ├── languages/
 │   ├── common.nix           # Shared helpers (LSP wrappers, settings writers)
-│   ├── python.nix           # Python development environment
-│   ├── rust.nix             # Rust development environment
-│   ├── bevy.nix             # Bevy game development environment
-│   ├── flutter.nix          # Flutter development environment
-│   ├── latex.nix            # LaTeX development environment
-│   ├── nix.nix              # Nix development tools
-│   ├── markdown.nix         # Markdown tooling
-│   ├── postgresql.nix       # PostgreSQL development environment
-│   ├── java.nix             # Java development environment
-│   ├── video.nix            # Video production environment
-  └── web.nix              # Static web project
-└── templates/               # `nix flake init -t` scaffolds (one dir per language)
+│   ├── python.nix
+│   ├── rust.nix
+│   ├── bevy.nix
+│   ├── flutter.nix
+│   ├── latex.nix
+│   ├── nix.nix
+│   ├── markdown.nix
+│   ├── postgresql.nix
+│   ├── java.nix
+│   ├── video.nix
+│   └── web.nix
+├── packages/                # Standalone tools (web-check, ...)
+├── scripts/                 # check.sh, check-interface.sh, check-doc-pointers.sh
+└── docs/languages.md
 ```
 
 ## 🔄 Auto-Generated Files
@@ -140,8 +144,7 @@ When you enter a devshell, it automatically creates (project-local, gitignored):
 - `.bin/` – Symlinks to Nix tools (Nix shell)
 - `target/` – Rust build directory
 
-All files are regenerated idempotently: nothing is wiped on updates, and files
-are only rewritten when their content actually changed.
+All files are regenerated idempotently: nothing is wiped on updates.
 
 ## 🧠 How It Works
 
@@ -194,14 +197,6 @@ PostgreSQL, Java) are eval-only so the check stays practical. There is no cloud
 CI; `pre-push` runs the checks locally. A fresh clone needs `./scripts/setup.sh`
 once to point git at `.githooks/`.
 
-模板也是公共接口，单独冒烟（复制到临时目录，真的进一次 shell）：
-
-```bash
-./scripts/check-templates.sh              # 全部，首次约 1-2 分钟
-./scripts/check-templates.sh x86_64-linux rust   # 指定模板
-EVAL_ONLY=1 ./scripts/check-templates.sh  # 只实例化，不构建
-```
-
 公共接口的参数名也不能变：
 
 ```bash
@@ -234,8 +229,7 @@ nixfmt --check $(git ls-files "*.nix")
 To add a new language:
 1. Create a new file in `languages/` following the existing pattern (uses helpers from `common.nix`)
 2. Add it to the `lib` outputs in `flake.nix`
-3. Add a template directory under `templates/`
-4. Run `./scripts/check-templates.sh x86_64-linux <lang>` and `nix flake check`
+3. Add it to the eval list in `flake.nix` and run `./scripts/check.sh`
 
 ## 📄 License
 

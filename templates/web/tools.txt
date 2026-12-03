@@ -1,5 +1,0 @@
-node
-npm
-pnpm
-npx
-chromium

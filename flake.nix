@@ -29,15 +29,6 @@
           }
         );
 
-      # Scaffold a template (flake.nix + .envrc + .gitignore) for a
-      # single-language project, so `nix flake init -t devshell#<lang>` works.
-      mkTemplate =
-        { name, description }:
-        {
-          inherit description;
-          path = ./templates/${name};
-        };
-
     in
     {
       lib = forAllSystems (
@@ -67,18 +58,22 @@
 
       formatter = forAllSystems ({ pkgs, ... }: pkgs.nixfmt-tree);
 
-      # `nix run github:zz0-0/devshell#new -- <lang> <dir>`
+      # 最小项目生成器：只写 flake.nix + .envrc + .gitignore。
+      # 不生成项目 convention；模板层已经删除。
       apps = forAllSystems (
         { pkgs, ... }:
+        let
+          langs = builtins.attrNames self.lib.x86_64-linux;
+        in
         {
           new = {
             type = "app";
             program = "${
               pkgs.writeShellApplication {
                 name = "new";
-                runtimeInputs = [ pkgs.nix pkgs.direnv ];
+                runtimeInputs = [ pkgs.direnv ];
                 text = ''
-                  export DEVSHELL_ROOT="${self}"
+                  export DEVSHELL_LANGS="${builtins.concatStringsSep " " langs}"
                   ${builtins.readFile ./scripts/new-project.sh}
                 '';
               }
@@ -130,52 +125,5 @@
           build-markdown = lib.markdown { };
         }
       );
-
-      templates = {
-        rust = mkTemplate {
-          name = "rust";
-          description = "Rust project";
-        };
-        bevy = mkTemplate {
-          name = "bevy";
-          description = "Bevy game project";
-        };
-        python = mkTemplate {
-          name = "python";
-          description = "Python project";
-        };
-        flutter = mkTemplate {
-          name = "flutter";
-          description = "Flutter project";
-        };
-        latex = mkTemplate {
-          name = "latex";
-          description = "LaTeX project";
-        };
-        nix = mkTemplate {
-          name = "nix";
-          description = "Nix project";
-        };
-        markdown = mkTemplate {
-          name = "markdown";
-          description = "Markdown project";
-        };
-        postgresql = mkTemplate {
-          name = "postgresql";
-          description = "PostgreSQL project";
-        };
-        java = mkTemplate {
-          name = "java";
-          description = "Java project";
-        };
-        web = mkTemplate {
-          name = "web";
-          description = "Static web project";
-        };
-        video = mkTemplate {
-          name = "video";
-          description = "Video production project";
-        };
-      };
     };
 }
