@@ -6,12 +6,6 @@
 
 let
   common = import ./common.nix { inherit pkgs; };
-  inherit (common)
-    writeVscodeSettings
-    writeZedFragment
-    mergeZedSettings
-    writeLspWrapper
-    ;
 
   texEnv = pkgs.texlive.withPackages (
     ps: with ps; [
@@ -53,7 +47,6 @@ let
       }
     ];
   };
-  settingsJson = builtins.toJSON vscodeSettings;
 
   # Zed LSP settings fragment.
   #
@@ -95,9 +88,15 @@ let
       };
     };
   };
-  zedFragmentJson = builtins.toJSON zedSettings;
 in
 common.mkShell {
+  editor = {
+    inherit vscodeSettings zedSettings;
+    servers = {
+      texlab = "texlab";
+    };
+  };
+
   buildInputs = [
     texEnv
     pkgs.texlab
@@ -113,23 +112,9 @@ common.mkShell {
   ++ extraPackages;
 
   shellHook = ''
-    ${writeVscodeSettings settingsJson}
-    ${writeZedFragment "latex" zedFragmentJson}
-    ${writeLspWrapper {
-      name = "texlab";
-      command = "texlab";
-    }}
-    ${mergeZedSettings}
-
     # Let gi (PyGObject) find the GLib typelib and its shared libraries, so the
     # evince synctex wrapper (spawned by texlab) can import gi/dbus.
     export GI_TYPELIB_PATH="${pkgs.glib}/lib/girepository-1.0"
-    export LD_LIBRARY_PATH="${pkgs.glib}/lib:${pkgs.libffi}/lib"
-
-    echo "📄 LaTeX environment initialized"
+    export LD_LIBRARY_PATH="${pkgs.glib}/lib:${pkgs.libffi}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   '';
-
-  passthru = {
-    inherit vscodeSettings zedSettings;
-  };
 }

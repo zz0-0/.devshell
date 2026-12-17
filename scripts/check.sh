@@ -12,5 +12,5 @@ printf 'check: doc pointers\n' >&2
 printf 'check: interface\n' >&2
 ./scripts/check-interface.sh
 
-printf 'check: new\n' >&2
+printf 'check: new and init\n' >&2
 ./scripts/check-new.sh

@@ -23,15 +23,7 @@ let
   inherit (pkgs) lib;
 
   common = import ./common.nix { inherit pkgs; };
-  inherit (common)
-    writeVscodeSettings
-    writeZedFragment
-    mergeZedSettings
-    writeLspWrapper
-    ;
 
-  # Note: Requires config.android_sdk.accept_license = true; to be set in your
-  # top-level nixpkgs configuration (e.g., in flake.nix or ~/.config/nixpkgs/config.nix)
   androidComposition = pkgs.androidenv.composeAndroidPackages {
     buildToolsVersions = androidBuildTools;
     platformVersions = androidPlatforms;
@@ -53,8 +45,7 @@ let
   androidSdk = androidComposition.androidsdk;
 
   # Key the patched-SDK cache by the store hash so it is rebuilt automatically
-  # when nixpkgs updates (no stale /tmp copy). The -v2 suffix invalidates the
-  # old incomplete layout created by earlier versions of this patch.
+  # when nixpkgs updates.
   flutterStoreHash = builtins.substring 11 32 "${pkgs.flutter}";
   patchedSdk = "/tmp/flutter-sdk-${flutterStoreHash}-v4";
 
@@ -63,9 +54,7 @@ let
     "dart.sdkPath" = ".flutter-sdk/bin/cache/dart-sdk";
     "flutter.sdkPath" = ".flutter-sdk";
   };
-  settingsJson = builtins.toJSON vscodeSettings;
 
-  # Zed LSP settings fragment
   zedSettings = {
     "languages" = {
       "Dart" = {
@@ -85,10 +74,16 @@ let
       };
     };
   };
-  zedFragmentJson = builtins.toJSON zedSettings;
 
 in
 common.mkShell {
+  editor = {
+    inherit vscodeSettings zedSettings;
+    servers = {
+      dart = "dart language-server";
+    };
+  };
+
   ANDROID_SDK_ROOT = "${androidSdk}/libexec/android-sdk";
 
   buildInputs =
@@ -108,10 +103,10 @@ common.mkShell {
       gtk3
       glib
       mesa-demos
-      xorg.libX11
-      xorg.libXcursor
-      xorg.libXrandr
-      xorg.libXi
+      libx11
+      libxcursor
+      libxrandr
+      libxi
       libxkbcommon
       libGL
       libglvnd
@@ -124,14 +119,6 @@ common.mkShell {
     ++ extraPackages;
 
   shellHook = ''
-    ${writeVscodeSettings settingsJson}
-    ${writeZedFragment "flutter" zedFragmentJson}
-    ${writeLspWrapper {
-      name = "dart";
-      command = "dart language-server";
-    }}
-    ${mergeZedSettings}
-
     ln -sfn "${pkgs.flutter}" .flutter-sdk
 
     # NixOS: flutter_tester in the nix store lacks +x permission.
@@ -223,75 +210,9 @@ common.mkShell {
     export FLUTTER_ROOT="$PATCHED_SDK"
 
     # Set pkg-config paths for Linux desktop development
-    export PKG_CONFIG_PATH="${pkgs.libsysprof-capture}/lib/pkgconfig:${pkgs.sysprof}/lib/pkgconfig:${pkgs.glib.dev}/lib/pkgconfig:${pkgs.gtk3}/lib/pkgconfig:${pkgs.xorg.libX11}/lib/pkgconfig"
+    export PKG_CONFIG_PATH="${pkgs.libsysprof-capture}/lib/pkgconfig:${pkgs.sysprof}/lib/pkgconfig:${pkgs.glib.dev}/lib/pkgconfig:${pkgs.gtk3}/lib/pkgconfig:${pkgs.libx11}/lib/pkgconfig"
 
     export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
     export CHROME_EXECUTABLE=${pkgs.chromium}/bin/chromium
-
-    flutter_dep_hash=""
-    if [ -f "pubspec.yaml" ] || [ -f "pubspec.lock" ]; then
-      flutter_dep_hash=$(cat pubspec.yaml pubspec.lock 2>/dev/null | sha256sum | cut -d' ' -f1)
-    fi
-
-    flutter_dep_stamp_file=".dart_tool/.deps.stamp"
-    flutter_previous_dep_hash=""
-    if [ -f "$flutter_dep_stamp_file" ]; then
-      flutter_previous_dep_hash=$(cat "$flutter_dep_stamp_file")
-    fi
-
-    if [ -n "$flutter_dep_hash" ] && [ "$flutter_dep_hash" != "$flutter_previous_dep_hash" ]; then
-      echo "📦 Flutter manifest changed. Running flutter pub get..."
-      if flutter pub get; then
-        mkdir -p .dart_tool
-        echo "$flutter_dep_hash" > "$flutter_dep_stamp_file"
-        # Run build_runner if freezed is in dependencies
-        if grep -iq "freezed" pubspec.yaml; then
-          echo "🔄 Freezed detected. Running build_runner..."
-          flutter pub run build_runner build --delete-conflicting-outputs || true
-        fi
-      fi
-    elif [ -n "$flutter_dep_hash" ]; then
-      echo "✅ Flutter dependencies unchanged. Skipping pub get."
-    fi
-
-    flutter_license_stamp_file=".dart_tool/.android_licenses.stamp"
-    if [ ! -f "$flutter_license_stamp_file" ]; then
-      echo "📄 Attempting to accept Android SDK licenses..."
-
-      # Method 1: Try sdkmanager directly (more reliable)
-      if command -v sdkmanager >/dev/null 2>&1; then
-        echo "Using sdkmanager to accept licenses..."
-        if yes | sdkmanager --licenses >/dev/null 2>&1; then
-          mkdir -p .dart_tool
-          touch "$flutter_license_stamp_file"
-          echo "✅ Android SDK licenses accepted via sdkmanager"
-        else
-          echo "⚠️ sdkmanager license acceptance failed, trying flutter doctor..."
-        fi
-      fi
-
-      # Method 2: Fall back to flutter doctor
-      if [ ! -f "$flutter_license_stamp_file" ]; then
-        echo "Using flutter doctor to accept licenses..."
-        if yes | flutter doctor --android-licenses >/dev/null 2>&1; then
-          mkdir -p .dart_tool
-          touch "$flutter_license_stamp_file"
-          echo "✅ Android SDK licenses accepted via flutter doctor"
-        else
-          echo "⚠️ Could not automatically accept Android SDK licenses"
-          echo "⚠️ You may need to run: flutter doctor --android-licenses"
-          echo "⚠️ Or: sdkmanager --licenses"
-        fi
-      fi
-    else
-      echo "✅ Android SDK licenses already accepted"
-    fi
-
-    if [ -n "$PS1" ]; then
-      echo "Flutter environment ready (${if withEmulator then "emulator" else "standard"})"
-    fi
   '';
-  passthru = {
-    inherit vscodeSettings zedSettings;
-  };
 }

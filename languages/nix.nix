@@ -6,14 +6,7 @@
 
 let
   common = import ./common.nix { inherit pkgs; };
-  inherit (common)
-    writeVscodeSettings
-    writeZedFragment
-    mergeZedSettings
-    writeLspWrapper
-    ;
 
-  # The settings we want to force in VS Code
   nixfmtPath = "${pkgs.nixfmt}/bin/nixfmt";
   nilPath = "${pkgs.nil}/bin/nil";
   vscodeSettings = {
@@ -23,9 +16,7 @@ let
     "editor.formatOnSave" = true;
     "editor.defaultFormatter" = "jnoortheen.nix-ide";
   };
-  settingsJson = builtins.toJSON vscodeSettings;
 
-  # Zed LSP settings fragment
   zedSettings = {
     "languages" = {
       "Nix" = {
@@ -53,9 +44,16 @@ let
       };
     };
   };
-  zedFragmentJson = builtins.toJSON zedSettings;
 in
 common.mkShell {
+  editor = {
+    inherit vscodeSettings zedSettings;
+    servers = {
+      nixd = "nixd";
+      nil = "nil";
+    };
+  };
+
   buildInputs =
     with pkgs;
     [
@@ -66,30 +64,4 @@ common.mkShell {
       deadnix
     ]
     ++ extraPackages;
-
-  shellHook = ''
-    ${writeVscodeSettings settingsJson}
-    ${writeZedFragment "nix" zedFragmentJson}
-    ${writeLspWrapper {
-      name = "nixd";
-      command = "nixd";
-    }}
-    ${writeLspWrapper {
-      name = "nil";
-      command = "nil";
-    }}
-    ${mergeZedSettings}
-
-    echo "❄️ Nix dev environment loaded"
-
-    # Local bin folder with symlinked tools (usable outside the shell)
-    mkdir -p .bin
-    ln -sf "$(type -p nixfmt)" .bin/nixfmt
-    export PATH="$PWD/.bin:$PATH"
-
-    echo "📝 VS Code settings synchronized."
-  '';
-  passthru = {
-    inherit vscodeSettings zedSettings;
-  };
 }

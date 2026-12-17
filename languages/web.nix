@@ -23,7 +23,5 @@ common.mkShell {
   shellHook = ''
     # check.sh 里的 Playwright 用例靠这个找浏览器，别在项目里再判一次路径
     export PLAYWRIGHT_CHROMIUM="${pkgs.chromium}/bin/chromium"
-
-    echo "🌐 Web environment initialized"
   '';
 }

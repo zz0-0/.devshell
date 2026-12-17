@@ -18,7 +18,7 @@
         nixpkgs.lib.genAttrs systems (
           system:
           f {
-            inherit system nixpkgs;
+            inherit system;
             pkgs = import nixpkgs {
               inherit system;
               config = {
@@ -32,20 +32,17 @@
     in
     {
       lib = forAllSystems (
-        { pkgs, ... }: {
-          # All exports are standalone - combine them in project flakes
-          rust = import ./languages/rust.nix { inherit pkgs; };
-          bevy = import ./languages/bevy.nix { inherit pkgs; };
-          python = import ./languages/python.nix { inherit pkgs; };
-          flutter = import ./languages/flutter.nix { inherit pkgs; };
-          latex = import ./languages/latex.nix { inherit pkgs; };
-          nix = import ./languages/nix.nix { inherit pkgs; };
-          markdown = import ./languages/markdown.nix { inherit pkgs; };
-          postgresql = import ./languages/postgresql.nix { inherit pkgs; };
-          java = import ./languages/java.nix { inherit pkgs; };
-          video = import ./languages/video.nix { inherit pkgs; };
-          web = import ./languages/web.nix { inherit pkgs; };
-        }
+        { pkgs, ... }:
+        nixpkgs.lib.genAttrs [
+          "flutter"
+          "java"
+          "latex"
+          "markdown"
+          "nix"
+          "python"
+          "rust"
+          "web"
+        ] (lang: import ./languages/${lang}.nix { inherit pkgs; })
       );
 
       # 不属于任何语言的工具：可以被任何项目按需拿走。
@@ -58,35 +55,44 @@
 
       formatter = forAllSystems ({ pkgs, ... }: pkgs.nixfmt-tree);
 
-      # 最小项目生成器：只写 flake.nix + .envrc + .gitignore。
-      # 不生成项目 convention；模板层已经删除。
+      # Both commands write the same three environment files.
       apps = forAllSystems (
-        { pkgs, ... }:
+        { pkgs, system, ... }:
         let
-          langs = builtins.attrNames self.lib.x86_64-linux;
+          mkApp =
+            name: description:
+            let
+              app = pkgs.writeShellApplication {
+                inherit name;
+                runtimeInputs = with pkgs; [
+                  coreutils
+                  diffutils
+                  direnv
+                ];
+                runtimeEnv = {
+                  DEVSHELL_ACTION = name;
+                  DEVSHELL_LANGS = builtins.concatStringsSep " " (builtins.attrNames self.lib.${system});
+                };
+                text = builtins.readFile ./scripts/new-project.sh;
+              };
+            in
+            {
+              type = "app";
+              meta = { inherit description; };
+              program = "${app}/bin/${name}";
+            };
         in
         {
-          new = {
-            type = "app";
-            program = "${
-              pkgs.writeShellApplication {
-                name = "new";
-                runtimeInputs = [ pkgs.direnv ];
-                text = ''
-                  export DEVSHELL_LANGS="${builtins.concatStringsSep " " langs}"
-                  ${builtins.readFile ./scripts/new-project.sh}
-                '';
-              }
-            }/bin/new";
-          };
+          new = mkApp "new" "Create a project environment in a new or empty directory";
+          init = mkApp "init" "Add a project environment in the current directory";
         }
       );
 
       # Editing this repo itself gets the same Nix tooling as projects.
       devShells = forAllSystems (
-        { pkgs, ... }:
+        { system, ... }:
         {
-          default = (import ./languages/nix.nix { inherit pkgs; }) { };
+          default = self.lib.${system}.nix { };
         }
       );
 
@@ -96,19 +102,7 @@
         { pkgs, system, ... }:
         let
           lib = self.lib.${system};
-          shells = [
-            (lib.rust { })
-            (lib.bevy { })
-            (lib.python { })
-            (lib.flutter { })
-            (lib.latex { })
-            (lib.nix { })
-            (lib.markdown { })
-            (lib.postgresql { })
-            (lib.java { })
-            (lib.video { })
-            (lib.web { })
-          ];
+          shells = map (mkShell: mkShell { }) (builtins.attrValues lib);
         in
         {
           # Force evaluation of every language shell without retaining their
@@ -123,6 +117,44 @@
           # remain eval-only so `nix flake check` stays practical.
           build-nix = lib.nix { };
           build-markdown = lib.markdown { };
+
+          # Exercise activation without building the full Python toolchain.
+          activation = pkgs.runCommand "check-activation" { nativeBuildInputs = [ pkgs.jq ]; } ''
+            touch requirements.txt
+            ${(lib.python { }).shellHook}
+            test ! -e .venv
+            test ! -e .zed
+            test ! -e .vscode
+            test "$UV_PYTHON_DOWNLOADS" = never
+
+            export DEVSHELL_EDITOR=both
+            mkdir .vscode
+            echo '{"custom": true}' > .vscode/settings.json
+            ${(lib.python { }).shellHook}
+            ${(lib.markdown { }).shellHook}
+            jq -e '.custom and ."python.defaultInterpreterPath" and ."[markdown]"' .vscode/settings.json
+            jq -e --arg root "$PWD" '
+              .languages.Markdown and .lsp.ruff.binary.path == ($root + "/.zed/lsp/ruff")
+            ' .zed/settings.json
+            test -x .zed/lsp/ruff
+            bash -n .zed/lsp/ruff
+            touch "$out"
+          '';
+
+          lint =
+            pkgs.runCommand "lint"
+              {
+                nativeBuildInputs = [
+                  pkgs.statix
+                  pkgs.deadnix
+                ];
+              }
+              ''
+                cd ${./.}
+                statix check .
+                deadnix --fail .
+                touch "$out"
+              '';
         }
       );
     };

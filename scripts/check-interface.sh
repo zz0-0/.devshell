@@ -18,19 +18,14 @@ file="interface.json"
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
-{
-  printf '{\n'
-  first=1
-  for f in languages/*.nix; do
-    lang="$(basename "$f" .nix)"
-    [ "$lang" = common ] && continue
-    args="$(nix eval --json ".#lib.$system.$lang" --apply 'f: builtins.functionArgs f')"
-    [ "$first" = 1 ] || printf ',\n'
-    printf '  "%s": %s' "$lang" "$args"
-    first=0
-  done
-  printf '\n}\n'
-} >"$tmp"
+# 从实际导出的函数生成基线，内部文件和辅助模块不属于公共接口。
+nix eval --raw ".#lib.$system" --apply '
+  shells:
+  let
+    line = name: "  ${builtins.toJSON name}: ${builtins.toJSON (builtins.functionArgs shells.${name})}";
+    lines = map line (builtins.attrNames shells);
+  in "{\n" + builtins.concatStringsSep ",\n" lines + "\n}\n"
+' >"$tmp"
 
 if [ "$update" = 1 ]; then
   mv "$tmp" "$file"

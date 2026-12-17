@@ -7,9 +7,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 bad=0
 
 check_ref() {
-  local ref="$1" file="$2" first
+  local ref="${1%%#*}" file="$2" first
   case "$ref" in
-    ''|'#'*|http*|mailto*) return 0 ;;
+    ''|http*|mailto*) return 0 ;;
     *'*'*|*'<'*|*'>'*|*' '*|*'$'*) return 0 ;;
     */*) ;;
     *) return 0 ;;

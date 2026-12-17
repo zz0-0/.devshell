@@ -1,46 +1,91 @@
-# Language-specific features
+# Shell reference
 
-> 对应：`languages/*.nix`
+Call `devshell.lib.${system}.<name> { }` in a project flake. All shells accept
+`extraPackages`, which defaults to an empty list.
 
-## Python Environment
-- **Auto-venv**: Creates and activates `.venv/`
-- **Dependency Detection**: Automatically detects and installs from:
-  - `pyproject.toml` + `poetry.lock` → `poetry install`
-  - `pyproject.toml` → `pip install -e .`
-  - `requirements.txt` → `pip install -r requirements.txt`
-- **Hash Tracking**: Only reinstalls when dependencies change
+| Name | Tools and configuration |
+| --- | --- |
+| `flutter` | Flutter, Android SDK, JDK 17, Gradle, Chromium and Linux desktop libraries. The shell prepares a writable SDK mirror for NixOS. |
+| `java` | JDK 25, JDT Language Server, Maven and Gradle. Set `jdk` to select another JDK. The shell sets `JAVA_HOME`. |
+| `latex` | TeX Live, latexmk, biber, texlab, Pandoc, Ghostscript and Evince with SyncTeX support. |
+| `markdown` | Markdown Oxide language server. |
+| `nix` | nil, nixd, nixfmt, Statix and deadnix. |
+| `python` | Python 3, uv, Ruff and basedpyright. Set `python` to choose the interpreter. |
+| `rust` | Cargo, rustc, rust-analyzer, rustfmt, Clippy, LLDB, GCC, pkg-config and OpenSSL. |
+| `web` | Node.js, Chromium and `web-check`. Use `PLAYWRIGHT_CHROMIUM` for the Chromium executable. |
 
-## Rust Environment
-- **Cargo Cache**: Runs `cargo fetch` when `Cargo.toml`/`Cargo.lock` changes
-- **Formatting**: rustfmt configured for format-on-save
+## Python
 
-## Bevy Environment
-- **Everything in Rust**: inherits the Rust shell (cargo, rust-analyzer, rustfmt, clippy, lldb)
-- **Linux runtime**: exposes ALSA, udev, Vulkan and X11/Wayland libraries on `LD_LIBRARY_PATH`
-- **NixOS GPU drivers**: prepends `/run/opengl-driver/lib` and points `VK_ICD_FILENAMES` at the active Vulkan ICD when present
-- **Build tools**: pkg-config, clang, lld, mold, cmake, wayland-protocols, cargo-nextest
-- **Scope**: a separate shell, so plain Rust projects keep their lean toolchain
+Nix supplies Python and the C++ runtime used by many binary wheels. The shell
+disables uv's managed interpreters and Python downloads. Choose a different
+interpreter in the flake with `python = pkgs.python312;`.
 
-## Flutter Environment
-- **Android SDK**: Pre-configured with license auto-acceptance
-- **Engine Patch**: NixOS `flutter_tester` executable fix (cached in `/tmp`, keyed by store hash)
-- **Freezed Support**: Auto-runs `build_runner` when freezed is detected
-- **Desktop Development**: Linux desktop dependencies (GTK, X11, Wayland)
+For a project with `pyproject.toml`, run the following inside the shell.
 
-## LaTeX Environment
-- **VS Code Integration**: latex-workshop configured with absolute store paths
-- **Zed Integration**: texlab build-on-save with `-outdir=build`; PDF preview
-  via evince (the zed-latex extension auto-configures its synctex wrapper;
-  the shell provides python3 + gi/dbus + evince for it)
-- **Build Automation**: latexmk with synctex, `-outdir=build`
+```sh
+uv sync
+uv run python
+```
 
-## PostgreSQL Environment
-- **Project-Local Data**: data lives in `.postgres/` inside the project
-- **Helpers**: `start_pg`, `stop_pg`, `reset_pg` commands added to PATH
+The [uv project workflow](https://docs.astral.sh/uv/concepts/projects/layout/)
+keeps dependencies in `.venv`. Commit `pyproject.toml` and `uv.lock`. Shell
+entry leaves `.venv` alone, so plain `python` uses the shell interpreter until
+you activate an environment.
 
-## Video Environment
-- **Toolchain**: ffmpeg, Chromium, Node, Python, uv, media CLI, Whisper, Assimp
-- **Browser**: Nix Chromium is exported as `HYPERFRAMES_BROWSER_PATH`, `REMOTION_BROWSER_EXECUTABLE`, and `CHROME_PATH`
-- **No auto-venv**: this shell does not create `.venv`; use `uv` when a project needs Python packages
-- **GUI software**: Kdenlive, OBS, GIMP, Inkscape, Audacity, Aegisub, MeshLab, and Blender stay in the NixOS/Home Manager configuration, not in the project shell
-- **Check**: `./scripts/check-video.sh` evaluates the video shell without pulling the LaTeX/Tex Live check
+For an existing `requirements.txt` project, create the environment once with
+`uv venv`, then run `uv pip install -r requirements.txt`. Use
+`.venv/bin/python` to run the project.
+
+## Editor settings
+
+By default shells leave editor files alone. To enable integration, choose
+`zed`, `vscode` or `both` in the project's `.envrc`, then run `direnv allow`.
+
+```sh
+export DEVSHELL_EDITOR=zed
+use flake
+```
+
+The selected integrations merge settings into `.zed/settings.json` or
+`.vscode/settings.json`. Generated values win on matching keys. Unrelated
+keys stay intact. Files with comments or invalid JSON are skipped.
+Zed also gets launchers in `.zed/lsp/` that run servers through `direnv exec`.
+The web shell has no editor settings.
+
+## Flutter options
+
+Choose the Android components your project needs in its flake. For example,
+
+```nix
+devshell.lib.${system}.flutter {
+  androidPlatforms = [ "35" ];
+  androidBuildTools = [ "35.0.0" ];
+  androidNdk = [ "28.2.13676358" ];
+  androidCmake = [ "3.22.1" ];
+  withEmulator = true;
+}
+```
+
+The emulator is off by default. Empty `androidNdk` or `androidCmake` lists
+omit those components. The flake enables unfree packages and Android SDK
+license acceptance in its own nixpkgs instance.
+
+Run `flutter pub get` in your project when dependencies change. Run any
+code generators there as well. If Android tools ask for license acceptance,
+use `flutter doctor --android-licenses`.
+
+## Combine shells
+
+Include both the packages and the activation hooks when combining shells.
+
+```nix
+let
+  shells = devshell.lib.${system};
+  tex = shells.latex { };
+  md = shells.markdown { };
+in
+pkgs.mkShellNoCC {
+  buildInputs = tex.buildInputs ++ md.buildInputs;
+  shellHook = tex.shellHook + md.shellHook;
+}
+```
