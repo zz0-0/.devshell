@@ -2,7 +2,7 @@
 
 {
   extraPackages ? [ ],
-  python ? pkgs.python3,
+  python ? pkgs.python3.withPackages (ps: with ps; [ openpyxl python-docx python-pptx pypdf ]),
 }:
 
 let

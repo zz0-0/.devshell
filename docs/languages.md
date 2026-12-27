@@ -10,13 +10,15 @@ Call `devshell.lib.${system}.<name> { }` in a project flake. All shells accept
 | `latex` | TeX Live, latexmk, biber, texlab, Pandoc, Ghostscript and Evince with SyncTeX support. |
 | `markdown` | Markdown Oxide language server. |
 | `nix` | nil, nixd, nixfmt, Statix and deadnix. |
-| `python` | Python 3, uv, Ruff and basedpyright. Set `python` to choose the interpreter. |
+| `python` | Python 3 with openpyxl, python-docx, python-pptx and pypdf, uv, Ruff and basedpyright. Set `python` to choose the interpreter. |
 | `rust` | Cargo, rustc, rust-analyzer, rustfmt, Clippy, LLDB, GCC, pkg-config and OpenSSL. |
 | `web` | Node.js, Chromium and `web-check`. Use `PLAYWRIGHT_CHROMIUM` for the Chromium executable. |
 
 ## Python
 
-Nix supplies Python and the C++ runtime used by many binary wheels. The shell
+Nix supplies Python and the C++ runtime used by many binary wheels. The default
+interpreter includes the document libraries openpyxl, python-docx, python-pptx
+and pypdf; pass `python = pkgs.python3;` for a bare interpreter. The shell
 disables uv's managed interpreters and Python downloads. Choose a different
 interpreter in the flake with `python = pkgs.python312;`.
 
